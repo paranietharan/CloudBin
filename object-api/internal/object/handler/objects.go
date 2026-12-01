@@ -16,10 +16,22 @@ import (
 
 const maxUploadBytes = 20 << 20 // 20 MiB
 
-func (h *HTTP) uploadObject(w http.ResponseWriter, r *http.Request, ownerID, key string) {
-	if strings.TrimSpace(key) == "" {
+func (h *HTTP) createObject(w http.ResponseWriter, r *http.Request, p principal) {
+	if !h.allowByUserAndIP(r, p.UserID, "upload", 30, time.Minute) {
+		response.Error(w, http.StatusTooManyRequests, "rate limit exceeded for upload")
+		return
+	}
+	key := strings.TrimSpace(r.URL.Query().Get("key"))
+	if key == "" {
+		key = strings.TrimSpace(r.Header.Get("X-Object-Key"))
+	}
+	if key == "" {
 		key = uuid.NewString()
 	}
+	h.uploadObject(w, r, p.UserID, key)
+}
+
+func (h *HTTP) uploadObject(w http.ResponseWriter, r *http.Request, ownerID, key string) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -58,12 +70,11 @@ func (h *HTTP) headObject(w http.ResponseWriter, r *http.Request, ownerID, key s
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	rec, stream, err := h.svc.Download(ctx, ownerID, key)
+	rec, err := h.svc.Metadata(ctx, ownerID, key)
 	if err != nil {
 		respondServiceError(w, err)
 		return
 	}
-	_ = stream.Close()
 
 	setObjectHeaders(w, rec)
 	w.Header().Set("Content-Length", strconv.FormatInt(rec.SizeBytes, 10))
@@ -84,21 +95,7 @@ func (h *HTTP) deleteObject(w http.ResponseWriter, r *http.Request, ownerID, key
 	response.JSON(w, http.StatusOK, map[string]any{"message": "object deleted"})
 }
 
-func (h *HTTP) objectExists(w http.ResponseWriter, r *http.Request, ownerID, key string) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	exists, err := h.svc.FileExists(ctx, ownerID, key)
-	if err != nil {
-		respondServiceError(w, err)
-		return
-	}
-	response.JSON(w, http.StatusOK, map[string]any{"object_key": key, "exists": exists})
-}
-
-func (h *HTTP) handleGetUserFiles(w http.ResponseWriter, r *http.Request, p principal) {
-	if !allowMethod(w, r, http.MethodGet) {
-		return
-	}
+func (h *HTTP) listObjects(w http.ResponseWriter, r *http.Request, p principal) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 

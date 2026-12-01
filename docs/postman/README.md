@@ -22,11 +22,11 @@
 
 ## What the checks exercise
 
-- **Health and sessions** check six HTTP services, both seed logins, owner access and anonymous access to a protected endpoint.
-- **API tokens** create, list and revoke named tokens using canonical, short and legacy routes.
+- **Health and sessions** check six HTTP services, both seed logins and anonymous access to a protected endpoint.
+- **API tokens** create, list and revoke named tokens.
 - **Objects and sharing** upload and overwrite a file, compare the exact bytes and SHA-256 ETag, check existence and filtering, change permissions, hide objects, use and expire share links, and delete objects.
-- **Admin and legacy routes** check role enforcement, admin hide and delete, and the older file-operation aliases.
+- **Admin objects** checks role enforcement, admin hide and admin delete.
 - **Storage nodes** write, read and remove a scratch file on each node.
-- **Registration and password reset** exercise all three verification route variants with fresh accounts. Each flow checks that the old password stops working and the new password works.
+- **Registration and password reset** create one account and check that the old password stops working and the new password works.
 
-Use a local test stack. A successful run deletes its test objects and revokes its named API tokens. Running all three registration workflows creates three accounts that remain in the test database.
+Use a local test stack. A successful run deletes its test objects and revokes its named API tokens. The registration check leaves one account in the test database.

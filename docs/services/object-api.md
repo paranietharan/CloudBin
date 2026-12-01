@@ -36,24 +36,16 @@ curl http://localhost:8082/healthz
 
 ## Endpoints
 
-### Canonical RESTful Endpoints
-
-- `GET /api/v1/objects` - List owner's objects (`limit`, `offset`, `permission`, `visibility`, `key`)
-- `POST /api/v1/objects` - Upload object (auto-generated key or `X-Object-Key` / query `?key=`)
-- `PUT /api/v1/objects/{key}` - Upload/replace object with explicit key in URI
-- `GET /api/v1/objects/{key}` - Download object binary stream
-- `HEAD /api/v1/objects/{key}` - Get object metadata headers (Content-Type, Content-Length, ETag)
-- `GET /api/v1/objects/{key}/exists` - Check if object exists (returns JSON `{ "exists": bool }`)
-- `DELETE /api/v1/objects/{key}` - Delete object
-- `PUT|PATCH /api/v1/objects/{key}/permission` - Update permission (`{"permission": "public-read"|"private-read"}`)
-- `PUT|PATCH|POST /api/v1/objects/{key}/visibility` - Hide the object
-- `POST /api/v1/objects/{key}/shares` - Generate temporary expiring share link
-- `GET /api/v1/shares/{token}` - Download object via temporary share token (public)
-- `GET /api/v1/public/objects/{key}?owner_id={id}` - Download public object (public)
-- `DELETE /api/v1/admin/objects/{key}?owner_id={id}` - Admin force delete object
-- `PUT|PATCH|POST /api/v1/admin/objects/{key}/visibility?owner_id={id}` - Admin force hide object
-
-### Direct S3-Style & Legacy Aliases
-
-- Direct: `PUT|GET|HEAD|DELETE /objects/{key}`
-- Legacy: `/api/v1/upload-file`, `/api/v1/download-file`, `/api/v1/delete-file`, `/api/v1/hide-file`, `/api/v1/get-user-files`, `/api/v1/file-exists`, `/api/v1/make-private-read`, `/api/v1/make-public-read`, `/api/v1/share-link`, `/api/v1/share/download`, `/api/v1/public/download-file`
+- `GET /api/objects` - List owner's objects (`limit`, `offset`, `permission`, `visibility`, `key`)
+- `POST /api/objects` - Upload object (auto-generated key or `X-Object-Key` / query `?key=`)
+- `PUT /api/objects/{key}` - Upload/replace object with explicit key in URI
+- `GET /api/objects/{key}` - Download object binary stream
+- `HEAD /api/objects/{key}` - Get metadata headers and check existence (200 if present, 404 if missing)
+- `DELETE /api/objects/{key}` - Delete object
+- `PATCH /api/objects/{key}/permission` - Update permission (`{"permission": "public-read"|"private-read"}`)
+- `PATCH /api/objects/{key}/visibility` - Hide the object
+- `POST /api/objects/{key}/shares` - Generate temporary expiring share link
+- `GET /api/shares/{token}` - Download object via temporary share token (public)
+- `GET /api/public/objects/{key}?owner_id={id}` - Download public object (public)
+- `DELETE /api/admin/objects/{key}?owner_id={id}` - Admin force delete object
+- `PATCH /api/admin/objects/{key}/visibility?owner_id={id}` - Admin force hide object

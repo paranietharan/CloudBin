@@ -17,42 +17,14 @@ func New(cfg config.Config) *http.Server {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", healthz)
-	mux.HandleFunc("/", makeHandler(cfg, authProxy, objectProxy))
+	registerRoutes(mux, cfg, authProxy, objectProxy)
 
 	return &http.Server{
 		Addr:         ":" + cfg.Port,
-		Handler:      loggingMiddleware(mux),
+		Handler:      loggingMiddleware(stripIdentityHeaders(mux)),
 		ReadTimeout:  60 * time.Second,
 		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  120 * time.Second,
-	}
-}
-
-func makeHandler(cfg config.Config, authProxy, objectProxy http.Handler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Del("X-User-ID")
-		r.Header.Del("X-User-Role")
-		r.Header.Del("X-Token-JTI")
-
-		if !isPublicRoute(r.URL.Path, r.Method) {
-			claims, err := validateBearerJWT(r.Header.Get("Authorization"), cfg.JWTSecret, cfg.JWTIssuer)
-			if err != nil {
-				response.Error(w, http.StatusUnauthorized, "unauthorized")
-				return
-			}
-			r.Header.Set("X-User-ID", claims.UserID)
-			r.Header.Set("X-User-Role", claims.Role)
-			r.Header.Set("X-Token-JTI", claims.JTI)
-		}
-
-		switch {
-		case isAuthPath(r.URL.Path):
-			authProxy.ServeHTTP(w, r)
-		case isObjectPath(r.URL.Path):
-			objectProxy.ServeHTTP(w, r)
-		default:
-			response.Error(w, http.StatusNotFound, "route not found")
-		}
 	}
 }
 

@@ -155,17 +155,8 @@ func requireObject(updated bool, err error) error {
 	return err
 }
 
-func (s *Service) FileExists(ctx context.Context, ownerID, objectKey string) (bool, error) {
-	objectKey = strings.TrimSpace(objectKey)
-	if objectKey == "" {
-		return false, ErrInvalidKey
-	}
-
-	_, err := s.repo.FindByOwnerAndKey(ctx, ownerID, objectKey)
-	if errors.Is(err, ErrNotFound) {
-		return false, nil
-	}
-	return err == nil, err
+func (s *Service) Metadata(ctx context.Context, ownerID, objectKey string) (model.ObjectRecord, error) {
+	return s.repo.FindByOwnerAndKey(ctx, ownerID, objectKey)
 }
 
 type ObjectPage struct {
