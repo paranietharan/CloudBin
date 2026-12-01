@@ -2,104 +2,50 @@ package server
 
 import (
 	"net/http"
-	"strings"
+
+	"cloudbin-api-gateway/internal/config"
+	"cloudbin-shared/response"
 )
 
-// Requests under these prefixes are routed to the object-api.
-var objectPathPrefixes = []string{
-	"/objects/",
-	"/admin/objects/",
-	"/api/v1/objects",
-	"/api/v1/shares",
-	"/api/v1/public/",
-	"/api/v1/admin/objects",
+func registerRoutes(mux *http.ServeMux, cfg config.Config, auth, objects http.Handler) {
+	mux.Handle("POST /api/auth/register", auth)
+	mux.Handle("POST /api/auth/register/verify", auth)
+	mux.Handle("POST /api/auth/login", auth)
+	mux.Handle("POST /api/auth/forgot-password", auth)
+	mux.Handle("POST /api/auth/forgot-password/verify", auth)
+
+	tokens := requireJWT(cfg, auth)
+	mux.Handle("GET /api/auth/tokens", tokens)
+	mux.Handle("POST /api/auth/tokens", tokens)
+	mux.Handle("DELETE /api/auth/tokens/{id}", tokens)
+
+	owner := requireJWT(cfg, objects)
+	mux.Handle("/api/objects", owner)
+	mux.Handle("/api/objects/{key...}", owner)
+	mux.Handle("/api/admin/objects/{key...}", owner)
+	mux.Handle("GET /api/shares/{token}", objects)
+	mux.Handle("GET /api/public/objects/{key...}", objects)
 }
 
-var objectExactPaths = map[string]struct{}{
-	"/api/v1/upload-file":       {},
-	"/api/v1/download-file":     {},
-	"/api/v1/delete-file":       {},
-	"/api/v1/hide-file":         {},
-	"/api/v1/admin/hide-file":   {},
-	"/api/v1/admin/delete-file": {},
-	"/api/v1/get-user-files":    {},
-	"/api/v1/file-exists":       {},
-	"/api/v1/make-private-read": {},
-	"/api/v1/make-public-read":  {},
-	"/api/v1/share-link":        {},
-	"/api/v1/share/download":    {},
+func stripIdentityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Del("X-User-ID")
+		r.Header.Del("X-User-Role")
+		r.Header.Del("X-Token-JTI")
+		next.ServeHTTP(w, r)
+	})
 }
 
-// Requests under these prefixes are routed to the auth-service.
-var authPathPrefixes = []string{
-	"/api/v1/auth/",
-	"/api/v1/tokens/",
-}
-
-var authExactRoutes = map[string]struct{}{
-	"/api/v1/register":                   {},
-	"/api/v1/register/verify-otp":        {},
-	"/api/v1/login":                      {},
-	"/api/v1/forgot-password":            {},
-	"/api/v1/forgot-password/verify-otp": {},
-	"/api/v1/owner-only":                 {},
-	"/api/v1/create-token":               {},
-	"/api/v1/list-tokens":                {},
-	"/api/v1/delete-token":               {},
-	"/api/v1/tokens":                     {},
-}
-
-// publicExactRoutes are always allowed without a JWT token.
-var publicExactRoutes = map[string]struct{}{
-	"/api/v1/auth/register":                   {},
-	"/api/v1/auth/register/verify":            {},
-	"/api/v1/auth/register/verify-otp":        {},
-	"/api/v1/auth/login":                      {},
-	"/api/v1/auth/forgot-password":            {},
-	"/api/v1/auth/forgot-password/verify":     {},
-	"/api/v1/auth/forgot-password/verify-otp": {},
-	"/api/v1/register":                        {},
-	"/api/v1/register/verify-otp":             {},
-	"/api/v1/login":                           {},
-	"/api/v1/forgot-password":                 {},
-	"/api/v1/forgot-password/verify-otp":      {},
-	"/api/v1/share/download":                  {},
-	"/api/v1/public/download-file":            {},
-}
-
-func isPublicRoute(path, method string) bool {
-	if _, ok := publicExactRoutes[path]; ok {
-		return true
-	}
-	// GET-only public prefixes (share links and public objects).
-	if method == http.MethodGet {
-		return hasAnyPrefix(path, "/api/v1/shares/", "/api/v1/public/")
-	}
-	return false
-}
-
-func isAuthPath(path string) bool {
-	if hasAnyPrefix(path, authPathPrefixes...) {
-		return true
-	}
-	_, ok := authExactRoutes[path]
-	return ok
-}
-
-func isObjectPath(path string) bool {
-	if hasAnyPrefix(path, objectPathPrefixes...) {
-		return true
-	}
-	_, ok := objectExactPaths[path]
-	return ok
-}
-
-// hasAnyPrefix reports whether s starts with any of the given prefixes.
-func hasAnyPrefix(s string, prefixes ...string) bool {
-	for _, p := range prefixes {
-		if strings.HasPrefix(s, p) {
-			return true
+func requireJWT(cfg config.Config, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		claims, err := validateBearerJWT(r.Header.Get("Authorization"), cfg.JWTSecret, cfg.JWTIssuer)
+		if err != nil {
+			response.Error(w, http.StatusUnauthorized, "unauthorized")
+			return
 		}
-	}
-	return false
+		r.Header.Set("X-User-ID", claims.UserID)
+		r.Header.Set("X-User-Role", claims.Role)
+		r.Header.Set("X-Token-JTI", claims.JTI)
+		next.ServeHTTP(w, r)
+	})
 }
