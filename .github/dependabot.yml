@@ -1,0 +1,37 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - /api-gateway
+      - /auth-service
+      - /migrations
+      - /object-api
+      - /shared
+      - /storage-node
+    schedule:
+      interval: weekly
+    groups:
+      go-dependencies:
+        patterns:
+          - "*"
+        group-by: dependency-name
+
+  - package-ecosystem: docker
+    directories:
+      - /api-gateway
+      - /auth-service
+      - /migrations
+      - /object-api
+      - /storage-node
+    schedule:
+      interval: weekly
+    groups:
+      base-images:
+        patterns:
+          - "*"
+        group-by: dependency-name
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
