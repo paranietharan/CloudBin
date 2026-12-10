@@ -63,22 +63,15 @@ func (h *HTTP) downloadObject(w http.ResponseWriter, r *http.Request, ownerID, k
 	writeDownload(w, rec, stream, err)
 }
 
-func (h *HTTP) headObject(w http.ResponseWriter, r *http.Request, ownerID, key string) {
-	if strings.TrimSpace(key) == "" {
-		response.Error(w, http.StatusBadRequest, "object key is required")
+func (h *HTTP) downloadPublicObject(w http.ResponseWriter, r *http.Request, ownerID, key string) {
+	if strings.TrimSpace(ownerID) == "" || strings.TrimSpace(key) == "" {
+		response.Error(w, http.StatusBadRequest, "owner_id and object key are required")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	rec, err := h.svc.Metadata(ctx, ownerID, key)
-	if err != nil {
-		respondServiceError(w, err)
-		return
-	}
-
-	setObjectHeaders(w, rec)
-	w.Header().Set("Content-Length", strconv.FormatInt(rec.SizeBytes, 10))
-	w.WriteHeader(http.StatusOK)
+	rec, stream, err := h.svc.DownloadPublic(ctx, ownerID, key)
+	writeDownload(w, rec, stream, err)
 }
 
 func (h *HTTP) deleteObject(w http.ResponseWriter, r *http.Request, ownerID, key string) {
@@ -102,7 +95,7 @@ func (h *HTTP) listObjects(w http.ResponseWriter, r *http.Request, p principal) 
 	query := r.URL.Query()
 	limit := parseIntOrDefault(query.Get("limit"), 20)
 	offset := parseIntOrDefault(query.Get("offset"), 0)
-	page, err := h.svc.ListOwnerObjectsPage(ctx, p.UserID, query.Get("permission"), query.Get("visibility"), query.Get("key"), limit, offset)
+	page, err := h.svc.ListOwnerObjectsPage(ctx, p.UserID, query.Get("permission"), query.Get("key"), limit, offset)
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, "internal server error")
 		return

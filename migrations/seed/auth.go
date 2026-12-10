@@ -70,28 +70,26 @@ func RunAuth() error {
 }
 
 func ensureUser(ctx context.Context, db *pgxpool.Pool, email, password, role string) error {
-	var exists bool
-	if err := db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE email = $1)`, email).Scan(&exists); err != nil {
-		return fmt.Errorf("check user exists (%s): %w", email, err)
-	}
-	if exists {
-		log.Printf("seed: user already exists, skipping: %s", email)
-		return nil
-	}
+	normalizedEmail := strings.ToLower(strings.TrimSpace(email))
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
-		return fmt.Errorf("hash password for %s: %w", email, err)
+		return fmt.Errorf("hash password for %s: %w", normalizedEmail, err)
 	}
 
-	_, err = db.Exec(ctx, `
+	tag, err := db.Exec(ctx, `
         INSERT INTO users (id, email, password_hash, role, is_verified, is_active, is_deleted, created_at, updated_at)
         VALUES ($1, $2, $3, $4, TRUE, TRUE, FALSE, NOW(), NOW())
-    `, uuid.New(), strings.ToLower(email), string(hash), role)
+        ON CONFLICT (email) DO NOTHING
+    `, uuid.New(), normalizedEmail, string(hash), role)
 	if err != nil {
-		return fmt.Errorf("insert user %s: %w", email, err)
+		return fmt.Errorf("insert user %s: %w", normalizedEmail, err)
+	}
+	if tag.RowsAffected() == 0 {
+		log.Printf("seed: user already exists, skipping: %s", normalizedEmail)
+		return nil
 	}
 
-	log.Printf("seed: created %s user: %s", role, email)
+	log.Printf("seed: created %s user: %s", role, normalizedEmail)
 	return nil
 }

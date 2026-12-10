@@ -7,6 +7,9 @@ import (
 )
 
 func JSON(w http.ResponseWriter, status int, payload map[string]any) {
+	if payload == nil {
+		payload = make(map[string]any, 1)
+	}
 	payload["success"] = status >= http.StatusOK && status < http.StatusMultipleChoices
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

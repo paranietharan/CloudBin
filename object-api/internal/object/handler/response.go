@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"cloudbin-object-api/internal/object/model"
 	"cloudbin-object-api/internal/object/service"
@@ -18,6 +19,9 @@ func setObjectHeaders(w http.ResponseWriter, rec model.ObjectRecord) {
 	}
 	if rec.ETag != "" {
 		w.Header().Set("ETag", rec.ETag)
+	}
+	if rec.SizeBytes >= 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(rec.SizeBytes, 10))
 	}
 }
 

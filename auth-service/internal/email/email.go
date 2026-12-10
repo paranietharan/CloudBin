@@ -5,7 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
-	"path/filepath"
+	"log"
 
 	"gopkg.in/gomail.v2"
 )
@@ -13,45 +13,47 @@ import (
 //go:embed template/*.html
 var templatesFS embed.FS
 
+type SMTPConfig struct {
+	Host      string
+	Port      int
+	User      string
+	Password  string
+	FromEmail string
+	FromName  string
+}
+
 type EmailService struct {
-	smtpHost  string
-	smtpPort  int
-	smtpUser  string
-	smtpPass  string
-	fromEmail string
-	fromName  string
+	cfg       SMTPConfig
 	templates *template.Template
 }
 
-func NewEmailService(smtpHost string, smtpPort int, smtpUser, smtpPass, fromEmail, fromName string) *EmailService {
-	if smtpHost == "" {
-		smtpHost = "smtp.gmail.com"
+func NewEmailService(cfg SMTPConfig) *EmailService {
+	if cfg.Host == "" {
+		cfg.Host = "smtp.gmail.com"
 	}
-	if smtpPort <= 0 {
-		smtpPort = 587
+	if cfg.Port <= 0 {
+		cfg.Port = 587
 	}
-	if fromEmail == "" {
-		fromEmail = smtpUser
+	if cfg.FromEmail == "" {
+		cfg.FromEmail = cfg.User
 	}
-	if fromName == "" {
-		fromName = "CloudBin"
+	if cfg.FromName == "" {
+		cfg.FromName = "CloudBin"
 	}
 
-	tmpl, _ := template.ParseFS(templatesFS, "template/*.html")
+	tmpl, err := template.ParseFS(templatesFS, "template/*.html")
+	if err != nil {
+		log.Printf("warning: failed to parse embedded email templates: %v", err)
+	}
 
 	return &EmailService{
-		smtpHost:  smtpHost,
-		smtpPort:  smtpPort,
-		smtpUser:  smtpUser,
-		smtpPass:  smtpPass,
-		fromEmail: fromEmail,
-		fromName:  fromName,
+		cfg:       cfg,
 		templates: tmpl,
 	}
 }
 
 func (s *EmailService) IsConfigured() bool {
-	return s != nil && s.smtpHost != "" && s.smtpPort > 0 && s.smtpUser != "" && s.smtpPass != ""
+	return s != nil && s.cfg.Host != "" && s.cfg.Port > 0 && s.cfg.User != "" && s.cfg.Password != ""
 }
 
 func (s *EmailService) SendAccountCreationOTPEmail(toEmail, otpCode string) error {
@@ -63,7 +65,7 @@ func (s *EmailService) SendForgotPasswordEmail(toEmail, otpCode string) error {
 }
 
 func (s *EmailService) SendAccountCreatedEmail(toEmail string) error {
-	return s.sendTemplate(toEmail, "Welcome to CloudBin", "account-created-email-template.html", map[string]string{"SupportEmail": s.fromEmail})
+	return s.sendTemplate(toEmail, "Welcome to CloudBin", "account-created-email-template.html", map[string]string{"SupportEmail": s.cfg.FromEmail})
 }
 
 func (s *EmailService) sendTemplate(toEmail, subject, name string, data map[string]string) error {
@@ -76,12 +78,12 @@ func (s *EmailService) sendTemplate(toEmail, subject, name string, data map[stri
 	}
 
 	m := gomail.NewMessage()
-	m.SetAddressHeader("From", s.fromEmail, s.fromName)
+	m.SetAddressHeader("From", s.cfg.FromEmail, s.cfg.FromName)
 	m.SetHeader("To", toEmail)
 	m.SetHeader("Subject", subject)
 	m.SetBody("text/html", htmlContent)
 
-	d := gomail.NewDialer(s.smtpHost, s.smtpPort, s.smtpUser, s.smtpPass)
+	d := gomail.NewDialer(s.cfg.Host, s.cfg.Port, s.cfg.User, s.cfg.Password)
 	if err := d.DialAndSend(m); err != nil {
 		return fmt.Errorf("send smtp email: %w", err)
 	}
@@ -90,19 +92,11 @@ func (s *EmailService) sendTemplate(toEmail, subject, name string, data map[stri
 }
 
 func (s *EmailService) renderTemplate(name string, data any) (string, error) {
+	if s.templates == nil {
+		return "", fmt.Errorf("email templates unavailable")
+	}
 	var out bytes.Buffer
-	if s.templates != nil {
-		if err := s.templates.ExecuteTemplate(&out, name, data); err == nil {
-			return out.String(), nil
-		}
-	}
-
-	// Fallback to direct parse if template not found in bundle
-	tmpl, err := template.ParseFS(templatesFS, filepath.Join("template", name))
-	if err != nil {
-		return "", err
-	}
-	if err := tmpl.Execute(&out, data); err != nil {
+	if err := s.templates.ExecuteTemplate(&out, name, data); err != nil {
 		return "", err
 	}
 	return out.String(), nil

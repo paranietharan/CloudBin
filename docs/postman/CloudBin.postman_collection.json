@@ -357,194 +357,8 @@
       ]
     },
     {
-      "name": "API tokens",
-      "description": "Create a named token, use it to list tokens, then revoke it by the database ID returned by the list endpoint.",
-      "item": [
-        {
-          "name": "Create token",
-          "request": {
-            "method": "POST",
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/tokens",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "tokens"
-              ]
-            },
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{userToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"token_name\": \"postman-{{runId}}-0\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
-                  "if (pm.response.code === 201) {",
-                  "  pm.collectionVariables.set(\"namedToken\", pm.response.json().token);",
-                  "}"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Find token ID",
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/tokens",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "tokens"
-              ]
-            },
-            "header": [],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{namedToken}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "if (pm.response.code === 200) {",
-                  "  const name = pm.variables.replaceIn(\"postman-{{runId}}-0\");",
-                  "  const token = pm.response.json().tokens.find(item => item.token_name === name);",
-                  "  pm.test(\"Find the newly created token\", () => pm.expect(token).to.have.property(\"id\"));",
-                  "  if (token) pm.collectionVariables.set(\"tokenId\", token.id);",
-                  "}"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Revoke token",
-          "request": {
-            "method": "DELETE",
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/tokens/{{tokenId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "tokens",
-                "{{tokenId}}"
-              ]
-            },
-            "header": [],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{userToken}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Check revocation on auth service",
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/api/auth/tokens",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "auth",
-                "tokens"
-              ]
-            },
-            "header": [],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{namedToken}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
       "name": "Objects",
-      "description": "Upload and overwrite a run-specific object, verify downloaded bytes and metadata, and filter the owner’s list.",
+      "description": "Upload and overwrite a run-specific object, verify downloaded bytes and metadata, and filter the owner\u2019s list.",
       "item": [
         {
           "name": "Upload with a generated key",
@@ -834,54 +648,11 @@
           ]
         },
         {
-          "name": "Read metadata",
-          "request": {
-            "method": "HEAD",
-            "url": {
-              "raw": "{{baseUrl}}/api/objects/{{objectKey}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "objects",
-                "{{objectKey}}"
-              ]
-            },
-            "header": [],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{userToken}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "if (pm.response.code === 200) {",
-                  "  pm.test(\"Length\", () => { pm.expect(pm.response.headers.get(\"Content-Length\")).to.eql(\"28\"); });",
-                  "  pm.test(\"SHA-256 ETag\", () => { pm.expect(pm.response.headers.get(\"ETag\")).to.eql(\"51b6736487504fb31090c1c691ee9607099e5473638860db8fd83f881bbf7da1\"); });",
-                  "}"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Filter owner files",
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/objects?limit=5&offset=0&key={{runId}}&permission=private-read&visibility=visible",
+              "raw": "{{baseUrl}}/api/objects?limit=5&offset=0&key={{runId}}&permission=private-read",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -905,10 +676,6 @@
                 {
                   "key": "permission",
                   "value": "private-read"
-                },
-                {
-                  "key": "visibility",
-                  "value": "visible"
                 }
               ]
             },
@@ -942,21 +709,20 @@
       ]
     },
     {
-      "name": "Sharing and visibility",
-      "description": "Exercise protected permission changes, anonymous downloads and temporary share links.",
+      "name": "Permissions",
+      "description": "Toggle public/private permissions, verify public downloads via GET /api/objects/{key}?owner_id={id}, and delete the object.",
       "item": [
         {
           "name": "Private object denies public download",
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/public/objects/{{objectKey}}?owner_id={{ownerId}}",
+              "raw": "{{baseUrl}}/api/objects/{{objectKey}}?owner_id={{ownerId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "public",
                 "objects",
                 "{{objectKey}}"
               ],
@@ -1043,13 +809,12 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/public/objects/{{objectKey}}?owner_id={{ownerId}}",
+              "raw": "{{baseUrl}}/api/objects/{{objectKey}}?owner_id={{ownerId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
-                "public",
                 "objects",
                 "{{objectKey}}"
               ],
@@ -1135,277 +900,6 @@
           ]
         },
         {
-          "name": "Create link",
-          "request": {
-            "method": "POST",
-            "url": {
-              "raw": "{{baseUrl}}/api/objects/{{objectKey}}/shares",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "objects",
-                "{{objectKey}}",
-                "shares"
-              ]
-            },
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{userToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"object_key\": \"{{objectKey}}\",\n  \"expires_in_seconds\": 900\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
-                  "if (pm.response.code === 201) {",
-                  "  pm.collectionVariables.set(\"shareToken\", pm.response.json().token);",
-                  "}"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Download by token",
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/api/shares/{{shareToken}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "shares",
-                "{{shareToken}}"
-              ]
-            },
-            "header": [],
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "if (pm.response.code === 200) {",
-                  "  pm.test(\"Exact file contents\", () => { pm.expect(pm.response.text()).to.eql(\"CloudBin Postman replacement\"); });",
-                  "}"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create a one-second share",
-          "request": {
-            "method": "POST",
-            "url": {
-              "raw": "{{baseUrl}}/api/objects/{{objectKey}}/shares?expires_in_seconds=1",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "objects",
-                "{{objectKey}}",
-                "shares"
-              ],
-              "query": [
-                {
-                  "key": "expires_in_seconds",
-                  "value": "1"
-                }
-              ]
-            },
-            "header": [],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{userToken}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
-                  "if (pm.response.code === 201) {",
-                  "  pm.collectionVariables.set(\"expiringShare\", pm.response.json().token);",
-                  "}"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Expired share is unavailable",
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/api/shares/{{expiringShare}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "shares",
-                "{{expiringShare}}"
-              ]
-            },
-            "header": [],
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "setTimeout(() => {}, 1500);"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Hide object",
-          "request": {
-            "method": "PATCH",
-            "url": {
-              "raw": "{{baseUrl}}/api/objects/{{objectKey}}/visibility",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "objects",
-                "{{objectKey}}",
-                "visibility"
-              ]
-            },
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{userToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"reason\": \"Postman visibility check\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "if (pm.response.code === 200) {",
-                  "  pm.test(\"Hidden\", () => { pm.expect(pm.response.json().visibility).to.eql(\"hidden\"); });",
-                  "}"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Hidden object denies share download",
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/api/shares/{{shareToken}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "shares",
-                "{{shareToken}}"
-              ]
-            },
-            "header": [],
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Delete current object",
           "request": {
             "method": "DELETE",
@@ -1447,7 +941,7 @@
         {
           "name": "Confirm object removal",
           "request": {
-            "method": "HEAD",
+            "method": "GET",
             "url": {
               "raw": "{{baseUrl}}/api/objects/{{objectKey}}",
               "host": [
@@ -1487,7 +981,7 @@
     },
     {
       "name": "Admin objects",
-      "description": "Reuse only the run-specific key. The admin acts on the demo user’s object.",
+      "description": "Reuse only the run-specific key. The admin acts on the demo user\u2019s object.",
       "item": [
         {
           "name": "Create admin fixture",
@@ -1589,67 +1083,6 @@
           ]
         },
         {
-          "name": "Hide as admin",
-          "request": {
-            "method": "PATCH",
-            "url": {
-              "raw": "{{baseUrl}}/api/admin/objects/{{objectKey}}/visibility?owner_id={{ownerId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "admin",
-                "objects",
-                "{{objectKey}}",
-                "visibility"
-              ],
-              "query": [
-                {
-                  "key": "owner_id",
-                  "value": "{{ownerId}}"
-                }
-              ]
-            },
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{adminToken}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"reason\": \"Postman admin check\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Delete as admin",
           "request": {
             "method": "DELETE",
@@ -1702,7 +1135,7 @@
       "description": "Read and write a unique scratch file on each node over its own published port.",
       "item": [
         {
-          "name": "Node 1 · Write file",
+          "name": "Node 1 \u00b7 Write file",
           "request": {
             "method": "PUT",
             "url": {
@@ -1748,7 +1181,7 @@
           ]
         },
         {
-          "name": "Node 1 · Read file",
+          "name": "Node 1 \u00b7 Read file",
           "request": {
             "method": "GET",
             "url": {
@@ -1783,7 +1216,7 @@
           ]
         },
         {
-          "name": "Node 1 · Delete file",
+          "name": "Node 1 \u00b7 Delete file",
           "request": {
             "method": "DELETE",
             "url": {
@@ -1815,7 +1248,7 @@
           ]
         },
         {
-          "name": "Node 1 · Confirm removal",
+          "name": "Node 1 \u00b7 Confirm removal",
           "request": {
             "method": "GET",
             "url": {
@@ -1847,7 +1280,7 @@
           ]
         },
         {
-          "name": "Node 2 · Write file",
+          "name": "Node 2 \u00b7 Write file",
           "request": {
             "method": "PUT",
             "url": {
@@ -1893,7 +1326,7 @@
           ]
         },
         {
-          "name": "Node 2 · Read file",
+          "name": "Node 2 \u00b7 Read file",
           "request": {
             "method": "GET",
             "url": {
@@ -1928,7 +1361,7 @@
           ]
         },
         {
-          "name": "Node 2 · Delete file",
+          "name": "Node 2 \u00b7 Delete file",
           "request": {
             "method": "DELETE",
             "url": {
@@ -1960,7 +1393,7 @@
           ]
         },
         {
-          "name": "Node 2 · Confirm removal",
+          "name": "Node 2 \u00b7 Confirm removal",
           "request": {
             "method": "GET",
             "url": {
@@ -1992,7 +1425,7 @@
           ]
         },
         {
-          "name": "Node 3 · Write file",
+          "name": "Node 3 \u00b7 Write file",
           "request": {
             "method": "PUT",
             "url": {
@@ -2038,7 +1471,7 @@
           ]
         },
         {
-          "name": "Node 3 · Read file",
+          "name": "Node 3 \u00b7 Read file",
           "request": {
             "method": "GET",
             "url": {
@@ -2073,7 +1506,7 @@
           ]
         },
         {
-          "name": "Node 3 · Delete file",
+          "name": "Node 3 \u00b7 Delete file",
           "request": {
             "method": "DELETE",
             "url": {
@@ -2105,7 +1538,7 @@
           ]
         },
         {
-          "name": "Node 3 · Confirm removal",
+          "name": "Node 3 \u00b7 Confirm removal",
           "request": {
             "method": "GET",
             "url": {
@@ -2204,7 +1637,7 @@
           ]
         },
         {
-          "name": "Registration · Find email",
+          "name": "Registration \u00b7 Find email",
           "request": {
             "method": "GET",
             "url": {
@@ -2257,7 +1690,7 @@
           ]
         },
         {
-          "name": "Registration · Read code",
+          "name": "Registration \u00b7 Read code",
           "request": {
             "method": "GET",
             "url": {
@@ -2438,7 +1871,7 @@
           ]
         },
         {
-          "name": "Password reset · Find email",
+          "name": "Password reset \u00b7 Find email",
           "request": {
             "method": "GET",
             "url": {
@@ -2491,7 +1924,7 @@
           ]
         },
         {
-          "name": "Password reset · Read code",
+          "name": "Password reset \u00b7 Read code",
           "request": {
             "method": "GET",
             "url": {

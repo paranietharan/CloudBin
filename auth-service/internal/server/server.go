@@ -11,6 +11,7 @@ import (
 	"cloudbin-auth-service/internal/auth/repository"
 	"cloudbin-auth-service/internal/auth/service"
 	"cloudbin-auth-service/internal/config"
+	"cloudbin-auth-service/internal/email"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -41,7 +42,17 @@ func New(cfg config.Config) (*Server, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	db, err := pgxpool.New(ctx, cfg.DBDSN)
+	poolCfg, err := pgxpool.ParseConfig(cfg.DBDSN)
+	if err != nil {
+		return nil, fmt.Errorf("parse auth db dsn: %w", err)
+	}
+	poolCfg.MaxConns = 20
+	poolCfg.MinConns = 2
+	poolCfg.MaxConnLifetime = 30 * time.Minute
+	poolCfg.MaxConnIdleTime = 5 * time.Minute
+	poolCfg.HealthCheckPeriod = time.Minute
+
+	db, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
 		return nil, fmt.Errorf("connect auth db: %w", err)
 	}
@@ -57,6 +68,7 @@ func New(cfg config.Config) (*Server, error) {
 	})
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		db.Close()
+		_ = rdb.Close()
 		return nil, fmt.Errorf("ping redis: %w", err)
 	}
 
@@ -71,22 +83,21 @@ func New(cfg config.Config) (*Server, error) {
 
 	repo := repository.NewPostgres(db)
 	otpStore := otp.NewStore(rdb, otpTTL)
-	authService := service.New(
-		repo,
-		otpStore,
-		rdb,
-		cfg.JWTSecret,
-		cfg.JWTIssuer,
-		jwtTTL,
-		cfg.DEVMode,
-		cfg.SMTPHost,
-		cfg.SMTPPort,
-		cfg.SMTPUser,
-		cfg.SMTPPassword,
-		cfg.SMTPFromEmail,
-		cfg.SMTPFromName,
-	)
-	httpHandler := handler.NewHTTP(authService, cfg.JWTSecret, cfg.JWTIssuer)
+	authService := service.New(repo, otpStore, service.Config{
+		JWTSecret: cfg.JWTSecret,
+		JWTIssuer: cfg.JWTIssuer,
+		JWTTTL:    jwtTTL,
+		DEVMode:   cfg.DEVMode,
+		SMTP: email.SMTPConfig{
+			Host:      cfg.SMTPHost,
+			Port:      cfg.SMTPPort,
+			User:      cfg.SMTPUser,
+			Password:  cfg.SMTPPassword,
+			FromEmail: cfg.SMTPFromEmail,
+			FromName:  cfg.SMTPFromName,
+		},
+	})
+	httpHandler := handler.NewHTTP(authService)
 
 	mux := http.NewServeMux()
 	httpHandler.RegisterRoutes(mux)
