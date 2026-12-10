@@ -12,7 +12,7 @@ COPY shared /src/shared
 COPY storage-node/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/storage-node ./cmd
 
-FROM alpine:3.24
+FROM alpine:3.25
 RUN adduser -D -H -u 10001 appuser
 WORKDIR /app
 
