@@ -6,16 +6,15 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"cloudbin-object-api/internal/object/model"
 	"cloudbin-object-api/internal/object/repository"
 
 	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
 )
 
 var (
@@ -33,11 +32,8 @@ type Repository interface {
 	CommitVersion(context.Context, model.ObjectRecord, *model.ObjectRecord) error
 	FindByOwnerAndKey(ctx context.Context, ownerID, objectKey string) (model.ObjectRecord, error)
 	SetPermissionByOwnerAndKey(ctx context.Context, ownerID, objectKey, permission string) (bool, error)
-	HideByOwnerAndKey(ctx context.Context, ownerID, objectKey, actorID, actorRole, reason string) (bool, error)
-	DeleteVersion(ctx context.Context, rec model.ObjectRecord) (bool, error)
-
-	ListByOwnerWithFilters(ctx context.Context, ownerID, permission, visibility, keyQuery string, limit, offset int) ([]model.ObjectRecord, error)
-	CountByOwnerWithFilters(ctx context.Context, ownerID, permission, visibility, keyQuery string) (int, error)
+	DeleteByOwnerAndKey(ctx context.Context, ownerID, objectKey string) (bool, error)
+	ListPage(ctx context.Context, ownerID, permission, keyQuery string, limit, offset int) ([]model.ObjectRecord, int, error)
 }
 
 type Service struct {
@@ -45,12 +41,9 @@ type Service struct {
 	httpClient        *http.Client
 	hashRing          *HashRing
 	replicationFactor int
-	redisClient       *redis.Client
-	fallbackShareMu   sync.RWMutex
-	fallbackShare     map[string]shareLinkPayload
 }
 
-func New(repo Repository, nodes []string, replicationFactor int, redisClient *redis.Client) (*Service, error) {
+func New(repo Repository, nodes []string, replicationFactor int) (*Service, error) {
 	if len(nodes) < 2 {
 		return nil, ErrInvalidNodeConfig
 	}
@@ -61,13 +54,22 @@ func New(repo Repository, nodes []string, replicationFactor int, redisClient *re
 		replicationFactor = len(nodes)
 	}
 
+	transport := &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   5 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       90 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+	}
+
 	return &Service{
 		repo:              repo,
-		httpClient:        &http.Client{Timeout: 30 * time.Second},
+		httpClient:        &http.Client{Transport: transport},
 		hashRing:          NewHashRing(nodes, 50),
 		replicationFactor: replicationFactor,
-		redisClient:       redisClient,
-		fallbackShare:     make(map[string]shareLinkPayload),
 	}, nil
 }
 
@@ -124,17 +126,24 @@ func (s *Service) Download(ctx context.Context, ownerID, objectKey string) (mode
 	return s.openObject(ctx, rec)
 }
 
-func (s *Service) Delete(ctx context.Context, ownerID, objectKey string) error {
+func (s *Service) DownloadPublic(ctx context.Context, ownerID, objectKey string) (model.ObjectRecord, io.ReadCloser, error) {
 	rec, err := s.repo.FindByOwnerAndKey(ctx, ownerID, objectKey)
 	if err != nil {
-		return err
+		return model.ObjectRecord{}, nil, err
+	}
+	if rec.Permission != "public-read" {
+		return model.ObjectRecord{}, nil, ErrForbidden
 	}
 
-	return requireObject(s.repo.DeleteVersion(ctx, rec))
+	return s.openObject(ctx, rec)
 }
 
-func (s *Service) Hide(ctx context.Context, ownerID, objectKey, actorID, actorRole, reason string) error {
-	return requireObject(s.repo.HideByOwnerAndKey(ctx, ownerID, objectKey, actorID, actorRole, reason))
+func (s *Service) Delete(ctx context.Context, ownerID, objectKey string) error {
+	objectKey = strings.TrimSpace(objectKey)
+	if objectKey == "" {
+		return ErrInvalidKey
+	}
+	return requireObject(s.repo.DeleteByOwnerAndKey(ctx, ownerID, objectKey))
 }
 
 func (s *Service) SetPermission(ctx context.Context, ownerID, objectKey, permission string) error {
@@ -155,10 +164,6 @@ func requireObject(updated bool, err error) error {
 	return err
 }
 
-func (s *Service) Metadata(ctx context.Context, ownerID, objectKey string) (model.ObjectRecord, error) {
-	return s.repo.FindByOwnerAndKey(ctx, ownerID, objectKey)
-}
-
 type ObjectPage struct {
 	Files  []model.ObjectRecord
 	Total  int
@@ -166,7 +171,7 @@ type ObjectPage struct {
 	Offset int
 }
 
-func (s *Service) ListOwnerObjectsPage(ctx context.Context, ownerID, permission, visibility, keyQuery string, limit, offset int) (ObjectPage, error) {
+func (s *Service) ListOwnerObjectsPage(ctx context.Context, ownerID, permission, keyQuery string, limit, offset int) (ObjectPage, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -178,14 +183,9 @@ func (s *Service) ListOwnerObjectsPage(ctx context.Context, ownerID, permission,
 	}
 
 	permission = strings.TrimSpace(permission)
-	visibility = strings.TrimSpace(visibility)
 	keyQuery = strings.TrimSpace(keyQuery)
 
-	files, err := s.repo.ListByOwnerWithFilters(ctx, ownerID, permission, visibility, keyQuery, limit, offset)
-	if err != nil {
-		return ObjectPage{}, err
-	}
-	total, err := s.repo.CountByOwnerWithFilters(ctx, ownerID, permission, visibility, keyQuery)
+	files, total, err := s.repo.ListPage(ctx, ownerID, permission, keyQuery, limit, offset)
 	if err != nil {
 		return ObjectPage{}, err
 	}

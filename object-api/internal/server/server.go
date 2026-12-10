@@ -43,7 +43,17 @@ func New(cfg config.Config) (*Server, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	db, err := pgxpool.New(ctx, cfg.DBDSN)
+	poolCfg, err := pgxpool.ParseConfig(cfg.DBDSN)
+	if err != nil {
+		return nil, fmt.Errorf("parse object db dsn: %w", err)
+	}
+	poolCfg.MaxConns = 25
+	poolCfg.MinConns = 2
+	poolCfg.MaxConnLifetime = 30 * time.Minute
+	poolCfg.MaxConnIdleTime = 5 * time.Minute
+	poolCfg.HealthCheckPeriod = time.Minute
+
+	db, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
 		return nil, fmt.Errorf("connect object db: %w", err)
 	}
@@ -60,14 +70,14 @@ func New(cfg config.Config) (*Server, error) {
 			DB:       cfg.RedisDB,
 		})
 		if err := rdb.Ping(ctx).Err(); err != nil {
-			// Log but don't crash if optional Redis has issues, fallback to in-memory
+			log.Printf("warning: redis unavailable (%v); using in-memory rate limiter", err)
 			_ = rdb.Close()
 			rdb = nil
 		}
 	}
 
 	repo := repository.NewPostgres(db)
-	objectService, err := service.New(repo, cfg.StorageNodes, cfg.ReplicationFactor, rdb)
+	objectService, err := service.New(repo, cfg.StorageNodes, cfg.ReplicationFactor)
 	if err != nil {
 		db.Close()
 		if rdb != nil {

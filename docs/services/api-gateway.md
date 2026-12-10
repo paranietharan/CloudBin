@@ -44,5 +44,5 @@ curl http://localhost:8080/healthz
 
 ## Route mapping
 
-- Registration, login and password reset under `/api/auth` are public. Token management under `/api/auth/tokens` requires a bearer token. [Auth endpoints](auth-service.md#endpoints)
-- Owners manage files under `/api/objects`. Admin operations use `/api/admin/objects`. Downloads through `/api/shares/{token}` and `/api/public/objects/{key}` are public. [Object endpoints](object-api.md#endpoints)
+- Registration, login and password reset under `/api/auth` are public. [Auth endpoints](auth-service.md#endpoints)
+- Owners manage files under `/api/objects`. Admin deletion uses `DELETE /api/admin/objects/{key}`. Downloading via `GET /api/objects/{key}` accepts a bearer token for the owner or `?owner_id={id}` without auth for `public-read` files. [Object endpoints](object-api.md#endpoints)

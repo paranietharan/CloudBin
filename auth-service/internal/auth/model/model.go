@@ -1,10 +1,6 @@
 package model
 
-import (
-	"time"
-
-	"github.com/google/uuid"
-)
+import "github.com/google/uuid"
 
 type AuthUser struct {
 	ID           uuid.UUID
@@ -14,14 +10,6 @@ type AuthUser struct {
 	IsVerified   bool
 	IsActive     bool
 	IsDeleted    bool
-}
-
-type TokenInfo struct {
-	ID        string     `json:"id"`
-	TokenName string     `json:"token_name"`
-	IssuedAt  time.Time  `json:"issued_at"`
-	ExpiresAt time.Time  `json:"expires_at"`
-	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 }
 
 type OTPPayload struct {

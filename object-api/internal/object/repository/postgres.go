@@ -48,8 +48,7 @@ func (p *Postgres) CommitVersion(ctx context.Context, rec model.ObjectRecord, pr
 				uuid.New(), rec.OwnerUserID, rec.ObjectKey, rec.ContentType, rec.SizeBytes, rec.ETag, rec.StorageKey).Scan(&id)
 		} else {
 			err = tx.QueryRow(ctx, `
-                UPDATE objects SET content_type=$2,size_bytes=$3,etag=$4,storage_key=$5,
-                    visibility='visible',hidden_by=NULL,hidden_at=NULL,updated_at=now()
+                UPDATE objects SET content_type=$2,size_bytes=$3,etag=$4,storage_key=$5,updated_at=now()
                 WHERE id=$1 AND COALESCE(storage_key,'')=$6 RETURNING id`,
 				previous.ID, rec.ContentType, rec.SizeBytes, rec.ETag, rec.StorageKey, previous.StorageKey).Scan(&id)
 		}
@@ -110,10 +109,10 @@ func (p *Postgres) FindByOwnerAndKey(ctx context.Context, ownerID, objectKey str
 	var rec model.ObjectRecord
 	err := p.db.QueryRow(ctx, `
 		SELECT o.id, o.owner_user_id, o.object_key, COALESCE(o.content_type, ''), o.size_bytes, COALESCE(o.etag, ''),
-		       o.permission, o.visibility, op.primary_node_id, op.replica_node_id, o.created_at, o.updated_at, COALESCE(o.storage_key,''), COALESCE(op.nodes,ARRAY[op.primary_node_id,op.replica_node_id])
+		       o.permission, op.primary_node_id, op.replica_node_id, o.created_at, o.updated_at, COALESCE(o.storage_key,''), COALESCE(op.nodes,ARRAY[op.primary_node_id,op.replica_node_id])
 		FROM objects o
 		JOIN object_placements op ON op.object_id = o.id
-		WHERE o.owner_user_id = $1 AND o.object_key = $2 AND o.deleted_at IS NULL
+		WHERE o.owner_user_id = $1 AND o.object_key = $2
 	`, ownerID, objectKey).Scan(
 		&rec.ID,
 		&rec.OwnerUserID,
@@ -122,7 +121,6 @@ func (p *Postgres) FindByOwnerAndKey(ctx context.Context, ownerID, objectKey str
 		&rec.SizeBytes,
 		&rec.ETag,
 		&rec.Permission,
-		&rec.Visibility,
 		&rec.PrimaryNode,
 		&rec.ReplicaNode,
 		&rec.CreatedAt,
@@ -134,35 +132,27 @@ func (p *Postgres) FindByOwnerAndKey(ctx context.Context, ownerID, objectKey str
 	return rec, err
 }
 
-func (p *Postgres) HideByOwnerAndKey(ctx context.Context, ownerID, objectKey, actorID, actorRole, reason string) (bool, error) {
-	var objectID uuid.UUID
-	err := p.db.QueryRow(ctx, `
-		UPDATE objects
-		SET visibility = 'hidden', hidden_by = $3, hidden_at = NOW(), updated_at = NOW()
-		WHERE owner_user_id = $1 AND object_key = $2 AND deleted_at IS NULL
-		RETURNING id
-	`, ownerID, objectKey, actorID).Scan(&objectID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-
-	_, err = p.db.Exec(ctx, `
-		INSERT INTO object_visibility_events (id, object_id, actor_user_id, actor_role, action, reason, created_at)
-		VALUES ($1, $2, $3, $4, 'hide', $5, NOW())
-	`, uuid.New(), objectID, actorID, actorRole, reason)
-	if err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-func (p *Postgres) DeleteVersion(ctx context.Context, rec model.ObjectRecord) (bool, error) {
+// DeleteByOwnerAndKey atomically removes the object record and queues its replicas for cleanup.
+func (p *Postgres) DeleteByOwnerAndKey(ctx context.Context, ownerID, objectKey string) (bool, error) {
 	var deleted bool
 	err := pgx.BeginFunc(ctx, p.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "DELETE FROM objects WHERE id=$1 AND COALESCE(storage_key,'')=$2", rec.ID, rec.StorageKey)
+		var rec model.ObjectRecord
+		err := tx.QueryRow(ctx, `
+			SELECT o.id, o.owner_user_id, o.object_key, COALESCE(o.storage_key, ''),
+			       COALESCE(op.nodes, ARRAY[op.primary_node_id, op.replica_node_id])
+			FROM objects o
+			JOIN object_placements op ON op.object_id = o.id
+			WHERE o.owner_user_id = $1 AND o.object_key = $2
+			FOR UPDATE OF o
+		`, ownerID, objectKey).Scan(&rec.ID, &rec.OwnerUserID, &rec.ObjectKey, &rec.StorageKey, &rec.Nodes)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+
+		tag, err := tx.Exec(ctx, "DELETE FROM objects WHERE id = $1", rec.ID)
 		if err != nil {
 			return err
 		}
@@ -175,26 +165,37 @@ func (p *Postgres) DeleteVersion(ctx context.Context, rec model.ObjectRecord) (b
 	return deleted, err
 }
 
-func (p *Postgres) ListByOwnerWithFilters(ctx context.Context, ownerID, permission, visibility, keyQuery string, limit, offset int) ([]model.ObjectRecord, error) {
-	rows, err := p.db.Query(ctx, `
+// ListPage fetches one page of objects and the total matching count in a single database round-trip.
+func (p *Postgres) ListPage(ctx context.Context, ownerID, permission, keyQuery string, limit, offset int) ([]model.ObjectRecord, int, error) {
+	batch := &pgx.Batch{}
+	batch.Queue(`
 		SELECT o.id, o.owner_user_id, o.object_key, COALESCE(o.content_type, ''), o.size_bytes, COALESCE(o.etag, ''),
-		       o.permission, o.visibility, op.primary_node_id, op.replica_node_id, o.created_at, o.updated_at
+		       o.permission, op.primary_node_id, op.replica_node_id, o.created_at, o.updated_at
 		FROM objects o
 		JOIN object_placements op ON op.object_id = o.id
 		WHERE o.owner_user_id = $1
-		  AND o.deleted_at IS NULL
 		  AND ($2 = '' OR o.permission = $2)
-		  AND ($3 = '' OR o.visibility = $3)
-		  AND ($4 = '' OR o.object_key ILIKE '%' || $4 || '%')
+		  AND ($3 = '' OR o.object_key ILIKE '%' || $3 || '%')
 		ORDER BY o.updated_at DESC
-		LIMIT $5 OFFSET $6
-	`, ownerID, permission, visibility, keyQuery, limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+		LIMIT $4 OFFSET $5
+	`, ownerID, permission, keyQuery, limit, offset)
+	batch.Queue(`
+		SELECT COUNT(1)
+		FROM objects o
+		WHERE o.owner_user_id = $1
+		  AND ($2 = '' OR o.permission = $2)
+		  AND ($3 = '' OR o.object_key ILIKE '%' || $3 || '%')
+	`, ownerID, permission, keyQuery)
 
-	out := make([]model.ObjectRecord, 0)
+	br := p.db.SendBatch(ctx, batch)
+	defer br.Close()
+
+	rows, err := br.Query()
+	if err != nil {
+		return nil, 0, err
+	}
+
+	out := make([]model.ObjectRecord, 0, limit)
 	for rows.Next() {
 		var rec model.ObjectRecord
 		if err := rows.Scan(
@@ -205,41 +206,35 @@ func (p *Postgres) ListByOwnerWithFilters(ctx context.Context, ownerID, permissi
 			&rec.SizeBytes,
 			&rec.ETag,
 			&rec.Permission,
-			&rec.Visibility,
 			&rec.PrimaryNode,
 			&rec.ReplicaNode,
 			&rec.CreatedAt,
 			&rec.UpdatedAt,
 		); err != nil {
-			return nil, err
+			rows.Close()
+			return nil, 0, err
 		}
 		out = append(out, rec)
 	}
-	return out, rows.Err()
-}
-
-func (p *Postgres) CountByOwnerWithFilters(ctx context.Context, ownerID, permission, visibility, keyQuery string) (int, error) {
-	var total int
-	err := p.db.QueryRow(ctx, `
-		SELECT COUNT(1)
-		FROM objects o
-		WHERE o.owner_user_id = $1
-		  AND o.deleted_at IS NULL
-		  AND ($2 = '' OR o.permission = $2)
-		  AND ($3 = '' OR o.visibility = $3)
-		  AND ($4 = '' OR o.object_key ILIKE '%' || $4 || '%')
-	`, ownerID, permission, visibility, keyQuery).Scan(&total)
-	if err != nil {
-		return 0, err
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, 0, err
 	}
-	return total, nil
+	rows.Close()
+
+	var total int
+	if err := br.QueryRow().Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
 }
 
 func (p *Postgres) SetPermissionByOwnerAndKey(ctx context.Context, ownerID, objectKey, permission string) (bool, error) {
 	tag, err := p.db.Exec(ctx, `
 		UPDATE objects
 		SET permission = $3, updated_at = NOW()
-		WHERE owner_user_id = $1 AND object_key = $2 AND deleted_at IS NULL
+		WHERE owner_user_id = $1 AND object_key = $2
 	`, ownerID, objectKey, permission)
 	if err != nil {
 		return false, err

@@ -30,10 +30,20 @@ type forgotPasswordVerifyRequest struct {
 	NewPassword string `json:"new_password"`
 }
 
+const maxAuthBodyBytes = 64 << 10 // 64 KiB
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxAuthBodyBytes)
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return false
+	}
+	return true
+}
+
 func (h *HTTP) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var req credentialsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid request body")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -48,8 +58,7 @@ func (h *HTTP) handleRegister(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTP) handleVerifyRegisterOTP(w http.ResponseWriter, r *http.Request) {
 	var req verifyOTPRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid request body")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -64,8 +73,7 @@ func (h *HTTP) handleVerifyRegisterOTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTP) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 	var req forgotPasswordRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid request body")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -80,8 +88,7 @@ func (h *HTTP) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTP) handleVerifyForgotPasswordOTP(w http.ResponseWriter, r *http.Request) {
 	var req forgotPasswordVerifyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid request body")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -96,8 +103,7 @@ func (h *HTTP) handleVerifyForgotPasswordOTP(w http.ResponseWriter, r *http.Requ
 
 func (h *HTTP) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req credentialsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid request body")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)

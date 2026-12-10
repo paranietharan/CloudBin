@@ -24,42 +24,55 @@ type authenticatedHandler func(http.ResponseWriter, *http.Request, principal)
 
 func (h *HTTP) authMiddleware(next authenticatedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Prefer verified headers from API Gateway if present
-		if headerUserID := strings.TrimSpace(r.Header.Get("X-User-ID")); headerUserID != "" {
-			role := strings.TrimSpace(r.Header.Get("X-User-Role"))
-			if role == "" {
-				role = "user"
-			}
-			next(w, r, principal{UserID: headerUserID, Role: role})
+		p, ok, err := h.authenticate(r)
+		if err != nil {
+			response.Error(w, http.StatusUnauthorized, err.Error())
 			return
 		}
-
-		auth := r.Header.Get("Authorization")
-		token := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer"))
-		if token == "" {
+		if !ok {
 			response.Error(w, http.StatusUnauthorized, "missing bearer token")
 			return
 		}
-		claims := jwt.MapClaims{}
-		_, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
-			if t.Method != jwt.SigningMethodHS256 {
-				return nil, errors.New("unexpected signing method")
-			}
-			return []byte(h.jwtSecret), nil
-		})
-		if err != nil {
-			response.Error(w, http.StatusUnauthorized, "invalid token")
-			return
-		}
-		subject, _ := claims["sub"].(string)
-		issuer, _ := claims["iss"].(string)
-		role, _ := claims["role"].(string)
-		if subject == "" || issuer != h.jwtIssuer {
-			response.Error(w, http.StatusUnauthorized, "invalid token issuer")
-			return
-		}
-		next(w, r, principal{UserID: subject, Role: role})
+		next(w, r, p)
 	}
+}
+
+func (h *HTTP) authenticate(r *http.Request) (principal, bool, error) {
+	// Prefer verified headers from API Gateway if present
+	if headerUserID := strings.TrimSpace(r.Header.Get("X-User-ID")); headerUserID != "" {
+		role := strings.TrimSpace(r.Header.Get("X-User-Role"))
+		if role == "" {
+			role = "user"
+		}
+		return principal{UserID: headerUserID, Role: role}, true, nil
+	}
+
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if auth == "" {
+		return principal{}, false, nil
+	}
+	scheme, rawToken, found := strings.Cut(auth, " ")
+	token := strings.TrimSpace(rawToken)
+	if !found || !strings.EqualFold(scheme, "Bearer") || token == "" {
+		return principal{}, false, errors.New("missing bearer token")
+	}
+	claims := jwt.MapClaims{}
+	_, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
+		if t.Method != jwt.SigningMethodHS256 {
+			return nil, errors.New("unexpected signing method")
+		}
+		return []byte(h.jwtSecret), nil
+	})
+	if err != nil {
+		return principal{}, false, errors.New("invalid token")
+	}
+	subject, _ := claims["sub"].(string)
+	issuer, _ := claims["iss"].(string)
+	role, _ := claims["role"].(string)
+	if subject == "" || issuer != h.jwtIssuer {
+		return principal{}, false, errors.New("invalid token issuer")
+	}
+	return principal{UserID: subject, Role: role}, true, nil
 }
 
 type windowCounter struct {
@@ -72,12 +85,21 @@ type fixedWindowLimiter struct {
 	entries map[string]windowCounter
 }
 
-func (h *HTTP) allowByUserAndIP(r *http.Request, userID, action string, limit int, window time.Duration) bool {
-	ip := "unknown"
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
-		ip = host
+func clientIP(r *http.Request) string {
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		first, _, _ := strings.Cut(xff, ",")
+		if ip := strings.TrimSpace(first); ip != "" {
+			return ip
+		}
 	}
+	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil && host != "" {
+		return host
+	}
+	return "unknown"
+}
+
+func (h *HTTP) allowByUserAndIP(r *http.Request, userID, action string, limit int, window time.Duration) bool {
+	ip := clientIP(r)
 
 	if h.redisClient != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)

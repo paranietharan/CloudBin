@@ -1,13 +1,11 @@
 # Auth Service
 
-Auth Service manages identity, login, and JWT token lifecycle in CloudBin.
+Auth Service manages identity, login, and JWT issuance in CloudBin.
 
 Supported operations include the following.
 
 - User registration
 - User login and password reset
-- Authenticated token creation (multiple JWT tokens per user)
-- Token listing and token revocation
 
 ## Responsibilities
 
@@ -24,7 +22,7 @@ Supported operations include the following.
 | JWT_SECRET | Yes | Shared JWT signing secret |
 | JWT_ISSUER | Yes | JWT issuer claim |
 | JWT_ACCESS_TTL | Yes | Access token lifetime (e.g. `24h`) |
-| REDIS_ADDR | Yes | Redis for OTPs and token revocation |
+| REDIS_ADDR | Yes | Redis for OTPs |
 | OTP_TTL | No | Lifetime of a verification code (default 5 minutes) |
 | SMTP_HOST | For email | SMTP host, for example `smtp.gmail.com` |
 | SMTP_PORT | For email | SMTP port, usually `587` |
@@ -81,6 +79,3 @@ go run main.go -seed -target=auth
 - `POST /api/auth/login` - Authenticate with email/password (returns JWT)
 - `POST /api/auth/forgot-password` - Initiate password reset (sends OTP)
 - `POST /api/auth/forgot-password/verify` - Verify OTP & update password
-- `GET /api/auth/tokens` - List tokens, including revocation status (requires bearer token)
-- `POST /api/auth/tokens` - Create new API token (requires bearer token)
-- `DELETE /api/auth/tokens/{id}` - Revoke token by ID (requires bearer token)

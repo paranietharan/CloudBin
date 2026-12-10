@@ -1,10 +1,10 @@
 # Object API
 
-Object API handles object metadata, placement, replication orchestration, and visibility actions.
+Object API handles object metadata, placement, replication orchestration, and public/private access permissions.
 
 ## Responsibilities
 
-- Accept object upload/download/delete/hide requests behind API Gateway
+- Accept object upload/download/delete/permission requests behind API Gateway
 - Choose distinct storage nodes using an FNV-1a consistent hash ring
 - Write bytes to primary and replica storage nodes
 - Persist metadata in `object_db`
@@ -36,16 +36,10 @@ curl http://localhost:8082/healthz
 
 ## Endpoints
 
-- `GET /api/objects` - List owner's objects (`limit`, `offset`, `permission`, `visibility`, `key`)
+- `GET /api/objects` - List owner's objects (`limit`, `offset`, `permission`, `key`)
 - `POST /api/objects` - Upload object (auto-generated key or `X-Object-Key` / query `?key=`)
 - `PUT /api/objects/{key}` - Upload/replace object with explicit key in URI
-- `GET /api/objects/{key}` - Download object binary stream
-- `HEAD /api/objects/{key}` - Get metadata headers and check existence (200 if present, 404 if missing)
+- `GET /api/objects/{key}` - Download object binary stream (owner via bearer token, or anyone with `?owner_id={id}` when `public-read`)
 - `DELETE /api/objects/{key}` - Delete object
 - `PATCH /api/objects/{key}/permission` - Update permission (`{"permission": "public-read"|"private-read"}`)
-- `PATCH /api/objects/{key}/visibility` - Hide the object
-- `POST /api/objects/{key}/shares` - Generate temporary expiring share link
-- `GET /api/shares/{token}` - Download object via temporary share token (public)
-- `GET /api/public/objects/{key}?owner_id={id}` - Download public object (public)
 - `DELETE /api/admin/objects/{key}?owner_id={id}` - Admin force delete object
-- `PATCH /api/admin/objects/{key}/visibility?owner_id={id}` - Admin force hide object

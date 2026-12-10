@@ -26,14 +26,31 @@ func (s *Service) writeReplicas(ctx context.Context, nodes []string, key, conten
 
 func (s *Service) openObject(ctx context.Context, rec model.ObjectRecord) (model.ObjectRecord, io.ReadCloser, error) {
 	key := rec.BlobKey()
-	stream, err := s.getFromNodeStream(ctx, rec.PrimaryNode, key)
-	if err != nil && rec.ReplicaNode != "" {
-		stream, err = s.getFromNodeStream(ctx, rec.ReplicaNode, key)
+	nodes := rec.Nodes
+	if len(nodes) == 0 {
+		if rec.PrimaryNode != "" {
+			nodes = append(nodes, rec.PrimaryNode)
+		}
+		if rec.ReplicaNode != "" {
+			nodes = append(nodes, rec.ReplicaNode)
+		}
 	}
-	if err != nil {
-		return model.ObjectRecord{}, nil, err
+
+	var lastErr error
+	for _, node := range nodes {
+		if node == "" {
+			continue
+		}
+		stream, err := s.getFromNodeStream(ctx, node, key)
+		if err == nil {
+			return rec, stream, nil
+		}
+		lastErr = err
 	}
-	return rec, stream, nil
+	if lastErr == nil {
+		lastErr = ErrNotFound
+	}
+	return model.ObjectRecord{}, nil, lastErr
 }
 
 func nodeObjectURL(node, key string) string {

@@ -11,13 +11,12 @@ import (
 type TokenClaims struct {
 	UserID string
 	Role   string
-	JTI    string
 }
 
 func validateBearerJWT(authHeader, secret, issuer string) (*TokenClaims, error) {
-	raw := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer"))
-	if raw == "" {
-		return nil, errors.New("missing token")
+	raw, ok := extractBearerToken(authHeader)
+	if !ok {
+		return nil, errors.New("missing bearer token")
 	}
 
 	mapClaims := jwt.MapClaims{}
@@ -42,11 +41,18 @@ func validateBearerJWT(authHeader, secret, issuer string) (*TokenClaims, error) 
 	}
 
 	role, _ := mapClaims["role"].(string)
-	jti, _ := mapClaims["jti"].(string)
 
 	return &TokenClaims{
 		UserID: subject,
 		Role:   role,
-		JTI:    jti,
 	}, nil
+}
+
+func extractBearerToken(authHeader string) (string, bool) {
+	scheme, token, found := strings.Cut(strings.TrimSpace(authHeader), " ")
+	if !found || !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	token = strings.TrimSpace(token)
+	return token, token != ""
 }

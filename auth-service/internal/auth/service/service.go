@@ -3,8 +3,6 @@ package service
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -24,6 +22,7 @@ import (
 )
 
 var (
+	ErrValidation         = errors.New("validation error")
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	ErrNotVerified        = errors.New("user is not verified")
 	ErrInactiveOrDeleted  = errors.New("user is inactive or deleted")
@@ -32,17 +31,21 @@ var (
 	ErrInvalidPurpose     = errors.New("invalid otp purpose")
 	ErrEmailExists        = errors.New("email already exists")
 	ErrEmailNotFound      = errors.New("email not found")
-	ErrTokenNotFound      = errors.New("token not found")
 )
+
+type Config struct {
+	JWTSecret string
+	JWTIssuer string
+	JWTTTL    time.Duration
+	DEVMode   bool
+	SMTP      email.SMTPConfig
+}
 
 type UserRepository interface {
 	UserExistsByEmail(ctx context.Context, email string) (bool, error)
 	CreateUser(ctx context.Context, email, passwordHash, role string) (uuid.UUID, error)
 	GetAuthUserByEmail(ctx context.Context, email string) (model.AuthUser, error)
 	UpdatePasswordByEmail(ctx context.Context, email, passwordHash string) (bool, error)
-	InsertUserToken(ctx context.Context, userID uuid.UUID, jti, tokenName, tokenHash string, expiresAt time.Time) error
-	ListUserTokens(ctx context.Context, userID string) ([]model.TokenInfo, error)
-	RevokeToken(ctx context.Context, userID, tokenID uuid.UUID) (string, time.Time, bool, error)
 }
 
 type OTPStore interface {
@@ -54,7 +57,6 @@ type OTPStore interface {
 type Service struct {
 	repo         UserRepository
 	otpStore     OTPStore
-	redisClient  *redis.Client
 	jwtSecret    string
 	jwtIssuer    string
 	jwtTTL       time.Duration
@@ -62,29 +64,28 @@ type Service struct {
 	emailService *email.EmailService
 }
 
-func New(repo UserRepository, otpStore OTPStore, redisClient *redis.Client, jwtSecret, jwtIssuer string, jwtTTL time.Duration, devMode bool, smtpHost string, smtpPort int, smtpUser, smtpPass, smtpFromEmail, smtpFromName string) *Service {
-	if jwtTTL <= 0 {
-		jwtTTL = 24 * time.Hour
+func New(repo UserRepository, otpStore OTPStore, cfg Config) *Service {
+	if cfg.JWTTTL <= 0 {
+		cfg.JWTTTL = 24 * time.Hour
 	}
 	return &Service{
 		repo:         repo,
 		otpStore:     otpStore,
-		redisClient:  redisClient,
-		jwtSecret:    jwtSecret,
-		jwtIssuer:    jwtIssuer,
-		jwtTTL:       jwtTTL,
-		devMode:      devMode,
-		emailService: email.NewEmailService(smtpHost, smtpPort, smtpUser, smtpPass, smtpFromEmail, smtpFromName),
+		jwtSecret:    cfg.JWTSecret,
+		jwtIssuer:    cfg.JWTIssuer,
+		jwtTTL:       cfg.JWTTTL,
+		devMode:      cfg.DEVMode,
+		emailService: email.NewEmailService(cfg.SMTP),
 	}
 }
 
-func (s *Service) BeginRegistration(ctx context.Context, email, password string) (string, error) {
-	email = strings.TrimSpace(strings.ToLower(email))
-	if email == "" || len(password) < 6 {
-		return "", errors.New("email and password(min 6 chars) are required")
+func (s *Service) BeginRegistration(ctx context.Context, emailAddr, password string) (string, error) {
+	emailAddr = strings.TrimSpace(strings.ToLower(emailAddr))
+	if emailAddr == "" || len(password) < 6 {
+		return "", fmt.Errorf("%w: email and password(min 6 chars) are required", ErrValidation)
 	}
 
-	exists, err := s.repo.UserExistsByEmail(ctx, email)
+	exists, err := s.repo.UserExistsByEmail(ctx, emailAddr)
 	if err != nil {
 		return "", err
 	}
@@ -96,7 +97,7 @@ func (s *Service) BeginRegistration(ctx context.Context, email, password string)
 	if err != nil {
 		return "", fmt.Errorf("hash password: %w", err)
 	}
-	payload := model.OTPPayload{Purpose: "register", Email: email, PasswordHash: string(hash)}
+	payload := model.OTPPayload{Purpose: "register", Email: emailAddr, PasswordHash: string(hash)}
 	return s.beginOTP(ctx, payload, s.emailService.SendAccountCreationOTPEmail)
 }
 
@@ -124,13 +125,13 @@ func (s *Service) VerifyRegistrationOTP(ctx context.Context, tempToken, otpCode 
 	return id, nil
 }
 
-func (s *Service) BeginForgotPassword(ctx context.Context, email string) (string, error) {
-	email = strings.TrimSpace(strings.ToLower(email))
-	if email == "" {
-		return "", errors.New("email is required")
+func (s *Service) BeginForgotPassword(ctx context.Context, emailAddr string) (string, error) {
+	emailAddr = strings.TrimSpace(strings.ToLower(emailAddr))
+	if emailAddr == "" {
+		return "", fmt.Errorf("%w: email is required", ErrValidation)
 	}
 
-	exists, err := s.repo.UserExistsByEmail(ctx, email)
+	exists, err := s.repo.UserExistsByEmail(ctx, emailAddr)
 	if err != nil {
 		return "", err
 	}
@@ -138,13 +139,13 @@ func (s *Service) BeginForgotPassword(ctx context.Context, email string) (string
 		return "", ErrEmailNotFound
 	}
 
-	payload := model.OTPPayload{Purpose: "forgot_password", Email: email}
+	payload := model.OTPPayload{Purpose: "forgot_password", Email: emailAddr}
 	return s.beginOTP(ctx, payload, s.emailService.SendForgotPasswordEmail)
 }
 
 func (s *Service) VerifyForgotPasswordOTP(ctx context.Context, tempToken, otpCode, newPassword string) error {
 	if len(newPassword) < 6 {
-		return errors.New("new_password(min 6 chars) is required")
+		return fmt.Errorf("%w: new_password(min 6 chars) is required", ErrValidation)
 	}
 
 	payload, err := s.verifyOTP(ctx, tempToken, otpCode, "forgot_password")
@@ -232,84 +233,14 @@ func (s *Service) Login(ctx context.Context, email, password string) (string, st
 		return "", "", ErrInvalidCredentials
 	}
 
-	tokenID := uuid.NewString()
-	token, tokenHash, exp, err := s.issueToken(user.ID.String(), user.Role, tokenID)
+	token, err := s.issueToken(user.ID.String(), user.Role, uuid.NewString())
 	if err != nil {
 		return "", "", err
-	}
-	if err := s.repo.InsertUserToken(ctx, user.ID, tokenID, "login-session", tokenHash, exp); err != nil {
-		log.Printf("warning: token metadata not stored: %v", err)
 	}
 	return token, user.ID.String(), nil
 }
 
-func (s *Service) CreateToken(ctx context.Context, userID, role, tokenName string) (string, time.Time, error) {
-	if strings.TrimSpace(tokenName) == "" {
-		tokenName = "service-token"
-	}
-
-	tokenID := uuid.NewString()
-	token, tokenHash, exp, err := s.issueToken(userID, role, tokenID)
-	if err != nil {
-		return "", time.Time{}, err
-	}
-
-	uid, err := uuid.Parse(userID)
-	if err != nil {
-		return "", time.Time{}, err
-	}
-
-	if err := s.repo.InsertUserToken(ctx, uid, tokenID, tokenName, tokenHash, exp); err != nil {
-		return "", time.Time{}, err
-	}
-	return token, exp, nil
-}
-
-func (s *Service) ListTokens(ctx context.Context, userID string) ([]model.TokenInfo, error) {
-	return s.repo.ListUserTokens(ctx, userID)
-}
-
-func (s *Service) DeleteToken(ctx context.Context, userID, tokenID string) error {
-	uid, err := uuid.Parse(strings.TrimSpace(userID))
-	if err != nil {
-		return err
-	}
-	tid, err := uuid.Parse(strings.TrimSpace(tokenID))
-	if err != nil {
-		return err
-	}
-
-	jti, exp, ok, err := s.repo.RevokeToken(ctx, uid, tid)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return ErrTokenNotFound
-	}
-
-	if s.redisClient != nil && jti != "" {
-		ttl := time.Until(exp)
-		if ttl <= 0 {
-			ttl = time.Minute
-		}
-		_ = s.redisClient.Set(ctx, "auth:revoked:"+jti, "1", ttl).Err()
-	}
-
-	return nil
-}
-
-func (s *Service) IsTokenRevoked(ctx context.Context, jti string) bool {
-	if s.redisClient == nil || jti == "" {
-		return false
-	}
-	val, err := s.redisClient.Exists(ctx, "auth:revoked:"+jti).Result()
-	if err != nil {
-		return false
-	}
-	return val > 0
-}
-
-func (s *Service) issueToken(userID, role, tokenID string) (string, string, time.Time, error) {
+func (s *Service) issueToken(userID, role, tokenID string) (string, error) {
 	now := time.Now().UTC()
 	exp := now.Add(s.jwtTTL)
 
@@ -322,13 +253,7 @@ func (s *Service) issueToken(userID, role, tokenID string) (string, string, time
 		"exp":  exp.Unix(),
 	})
 
-	signed, err := t.SignedString([]byte(s.jwtSecret))
-	if err != nil {
-		return "", "", time.Time{}, err
-	}
-
-	sum := sha256.Sum256([]byte(signed))
-	return signed, hex.EncodeToString(sum[:]), exp, nil
+	return t.SignedString([]byte(s.jwtSecret))
 }
 
 func generateOTP() (string, error) {

@@ -15,7 +15,6 @@ type ObjectRecord struct {
 	StorageKey  string   `json:"-"`
 	ETag        string
 	Permission  string
-	Visibility  string
 	PrimaryNode string
 	ReplicaNode string
 	CreatedAt   time.Time

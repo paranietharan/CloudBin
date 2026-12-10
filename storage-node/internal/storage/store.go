@@ -18,10 +18,14 @@ func New(root string) (*Store, error) {
 	if strings.TrimSpace(root) == "" {
 		root = "./data"
 	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
 		return nil, err
 	}
-	return &Store{root: root}, nil
+	if err := os.MkdirAll(absRoot, 0o755); err != nil {
+		return nil, err
+	}
+	return &Store{root: absRoot}, nil
 }
 
 func (s *Store) Put(key string, r io.Reader) (int64, error) {
@@ -29,15 +33,40 @@ func (s *Store) Put(key string, r io.Reader) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, err
 	}
-	f, err := os.Create(path)
+
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
 		return 0, err
 	}
-	defer f.Close()
-	return io.Copy(f, r)
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	size, err := io.Copy(tmp, r)
+	if err != nil {
+		_ = tmp.Close()
+		return 0, err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return 0, err
+	}
+	if err := tmp.Close(); err != nil {
+		return 0, err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return 0, err
+	}
+	cleanup = false
+	return size, nil
 }
 
 func (s *Store) Get(key string) (*os.File, error) {
@@ -76,13 +105,8 @@ func (s *Store) pathFor(key string) (string, error) {
 		return "", errors.New("invalid object key: path traversal detected")
 	}
 
-	absRoot, err := filepath.Abs(s.root)
-	if err != nil {
-		return "", err
-	}
-
-	targetPath := filepath.Join(absRoot, clean)
-	rel, err := filepath.Rel(absRoot, targetPath)
+	targetPath := filepath.Join(s.root, clean)
+	rel, err := filepath.Rel(s.root, targetPath)
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return "", errors.New("invalid object key: path escapes root")
 	}
