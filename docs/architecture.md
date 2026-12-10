@@ -16,6 +16,6 @@ Redis holds short-lived registration and password-reset codes and rate-limit cou
 
 ## Database setup and upgrades
 
-Compose runs the migration job against both PostgreSQL databases before starting the application services. The optional seed job creates verified admin and demo accounts. When upgrading an existing installation, quiesce older object API writers and apply object migration `000002` before deploying the versioned writer. Existing objects remain readable through their legacy storage keys.
+Compose runs the migration job against both PostgreSQL databases before starting the application services. The optional seed job creates verified admin and demo accounts.
 
 [Upload and publish](../object-api/internal/object/service/service.go) · [Placement](../object-api/internal/object/service/placement.go) · [Transactions and cleanup](../object-api/internal/object/repository/postgres.go) · [Migration SQL](../migrations/object)
