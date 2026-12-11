@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 FROM golang:1.27.4-alpine3.24 AS builder
 WORKDIR /src/auth-service
 
