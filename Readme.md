@@ -1,11 +1,43 @@
 # CloudBin
 
-CloudBin is a Go backend for uploading, downloading, and sharing files. The gateway routes requests, the auth service manages accounts, and the object API records file ownership and placement in PostgreSQL. By default, each upload is copied to two of the three storage nodes.
+![CloudBin architecture](docs/assets/architecture.svg)
 
-![CloudBin architecture showing the gateway, auth service, object API, databases, Redis, mail and storage nodes](docs/assets/architecture.svg)
+## Run with Docker
 
-## Documentation
+```sh
+# Start all services (PostgreSQL, Redis, Mailpit, migrations, storage nodes, auth, object API, gateway)
+docker compose up --build -d
 
-- [Run CloudBin locally](docs/getting-started.md) · [Architecture and file lifecycle](docs/architecture.md)
-- [API gateway](docs/services/api-gateway.md) · [Auth service](docs/services/auth-service.md) · [Object API](docs/services/object-api.md) · [Storage nodes](docs/services/storage-node.md)
-- [Import the Postman collection](docs/postman/CloudBin.postman_collection.json) · [Run the API checks](docs/postman/README.md)
+# Start with seeded demo/admin accounts
+docker compose --profile seed up --build -d
+
+# Check container status
+docker compose ps -a
+
+# Stop services (keep volumes)
+docker compose --profile seed down
+
+# Stop services and delete volumes
+docker compose --profile seed down -v --remove-orphans
+```
+
+## Run in Terminal
+
+Requires local PostgreSQL (`auth_db` and `object_db`) and Redis (`localhost:6379`).
+
+```sh
+# 1. Run database migrations (and optional auth seed)
+(cd migrations && go run . -migrate=up -target=auth)
+(cd migrations && go run . -migrate=up -target=object)
+(cd migrations && go run . -seed -target=auth)
+
+# 2. Start the 3 storage nodes (in separate terminals)
+(cd storage-node && STORAGE_NODE_ID=node-1 STORAGE_PORT=8083 STORAGE_ROOT=./data/node-1 go run ./cmd)
+(cd storage-node && STORAGE_NODE_ID=node-2 STORAGE_PORT=8084 STORAGE_ROOT=./data/node-2 go run ./cmd)
+(cd storage-node && STORAGE_NODE_ID=node-3 STORAGE_PORT=8085 STORAGE_ROOT=./data/node-3 go run ./cmd)
+
+# 3. Start auth-service, object-api, and api-gateway (in separate terminals)
+(cd auth-service && go run ./cmd)
+(cd object-api && go run ./cmd)
+(cd api-gateway && go run ./cmd)
+```
