@@ -53,7 +53,11 @@ func NewEmailService(cfg SMTPConfig) *EmailService {
 }
 
 func (s *EmailService) IsConfigured() bool {
-	return s != nil && s.cfg.Host != "" && s.cfg.Port > 0 && s.cfg.User != "" && s.cfg.Password != ""
+	if s == nil || s.cfg.Host == "" || s.cfg.Port <= 0 || s.cfg.FromEmail == "" {
+		return false
+	}
+	// If either credential is provided, require both; empty credentials allow unauthenticated relays like Mailpit.
+	return (s.cfg.User == "") == (s.cfg.Password == "")
 }
 
 func (s *EmailService) SendAccountCreationOTPEmail(toEmail, otpCode string) error {

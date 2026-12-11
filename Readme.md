@@ -41,3 +41,11 @@ Requires local PostgreSQL (`auth_db` and `object_db`) and Redis (`localhost:6379
 (cd object-api && go run ./cmd)
 (cd api-gateway && go run ./cmd)
 ```
+
+## Public File Access
+
+Object keys are scoped per user. After setting a file's permission to `public-read` via `PATCH /api/objects/{key}/permission`, anonymous downloads without a Bearer token must include `?owner_id=<user_id>`:
+
+```sh
+curl "http://localhost:8080/api/objects/<key>?owner_id=<user_id>"
+```
